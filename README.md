@@ -1,36 +1,75 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Earnings Tracker
 
-## Getting Started
+A personal, project-centric tracker for client work. Add a project once with its client,
+source, amounts and payments. The dashboard, charts, insights and reports are all
+calculated from that data.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS v4 · shadcn/ui (Base UI) · Lucide · Recharts · Supabase
+
+## Run it
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev        # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+All data is stored in Supabase. The app needs the setup below before it can be used.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Set up Supabase
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Create a Supabase project.
+2. Open **SQL Editor**, paste [`supabase/schema.sql`](supabase/schema.sql) and run it. This creates
+   `projects`, `payments` and `project_timeline` with Row Level Security.
+3. Under **Authentication → Users**, add your user (email + password). Disable public
+   sign-ups in **Authentication → Sign In / Providers**, since this is a single-user app.
+4. Copy `.env.example` to `.env.local` and fill in:
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=https://<project>.supabase.co
+   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<publishable or anon key>
+   ```
+5. Restart `npm run dev` and sign in with that user.
 
-## Learn More
+Settings (currency, date format, profile) are saved to your Supabase user profile, so they
+follow you across devices.
 
-To learn more about Next.js, take a look at the following resources:
+## Calculation rules
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+All money maths lives in [`src/lib/finance.ts`](src/lib/finance.ts). Pages never sum numbers themselves.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Figure | Rule |
+| --- | --- |
+| Total received | Sum of payment records. Each installment is its own row, so nothing is double-counted. |
+| Pending | `My earnings − received` per project, never below 0 |
+| Payment status | Paid · Partially paid · Unpaid · **Overdue** (pending after the due date) · Closed (cancelled) |
+| Monthly revenue | Payments by **payment date** |
+| Monthly project value / earnings | Projects by **agreement date** = start date, or the date added if there's no start date |
+| Monthly pending | Outstanding on projects agreed in the selected period |
+| Cancelled projects | Their payments still count as revenue (real cash), but they add nothing to value, earnings or pending |
+| Net earnings | `My earnings − additional expenses` (used for "most profitable source") |
 
-## Deploy on Vercel
+Creating a project never counts as revenue. Only payments do.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Automatic timeline
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The service layer ([`src/lib/data/service.ts`](src/lib/data/service.ts)) writes timeline entries for:
+project created, started (moved to In Progress), payment received, status changed and
+completed. Payment entries are linked by `payment_id`, so editing or deleting a payment
+updates or removes its timeline entry. Moving a project to Completed fills in the
+completion date if it's empty.
+
+## Structure
+
+```
+src/
+  app/                    routes: / · /projects · /projects/new · /projects/[id] · /projects/[id]/edit · /reports · /settings
+  components/
+    dashboard/            stat tiles, period filter, Recharts charts
+    projects/             project form, table, detail page, payment & timeline dialogs
+    reports/              six generated reports with CSV export
+    providers/            auth gate, settings, data store
+  lib/
+    finance.ts            every calculation
+    periods.ts            This Month / Last 3 Months / … / Custom range
+    data/                 repository interface + Supabase implementation + service layer
+supabase/schema.sql       tables, constraints, RLS policies
+```
