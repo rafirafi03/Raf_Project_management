@@ -1,0 +1,26 @@
+name: Supabase keep-alive
+
+# Free Supabase projects pause after about a week without activity.
+# This runs a small read query so the database keeps seeing activity.
+on:
+  schedule:
+    - cron: "17 3 */4 * *" # 03:17 UTC on days 1, 5, 9, ... 29 of each month
+  workflow_dispatch: # allows running it by hand from the Actions tab
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Query the database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          # Row Level Security hides every row from this key, so the result is always [].
+          curl --fail-with-body --silent --show-error \
+            --retry 3 --retry-delay 10 --max-time 30 \
+            --header "apikey: $SUPABASE_KEY" \
+            "${SUPABASE_URL%/}/rest/v1/projects?select=id&limit=1"
